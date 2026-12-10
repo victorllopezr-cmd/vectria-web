@@ -1,5 +1,6 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -12,9 +13,13 @@ import {
   Warehouse,
   Package,
   Network,
+  ShoppingCart,
+  Factory,
+  Leaf,
   Ship,
   Layers3,
   Search,
+  Settings,
   Menu,
   X,
 } from "lucide-react";
@@ -112,7 +117,7 @@ const solutions = [
   },
   {
     number: "06",
-    title: "Gestión portuaria",
+    title: "Almacenaje portuario",
     description:
       "Coordinación de almacenamiento de contenedores y servicios a la carga: consolidado, desconsolidado, repaletizado, trasvasije y gestión de vacíos.",
     image: "/images/gestion-portuaria-deposito-contenedores.png",
@@ -252,7 +257,7 @@ function PlatformAccess({ isEnglish }: { isEnglish: boolean }) {
 }
 
 function App() {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<"navigation" | "platforms" | null>(null);
   const [language, setLanguage] = useState<"ES" | "EN">("ES");
   const isEnglish = language === "EN";
   const [activeSection, setActiveSection] = useState("inicio");
@@ -270,33 +275,62 @@ function App() {
   });
   const [formStatus, setFormStatus] = useState<"idle" | "sending" | "success" | "error">("idle");
 
-  const closeMenu = () => setMenuOpen(false);
+  const closeMenu = () => setOpenPanel(null);
+
+  useEffect(() => {
+    if (!openPanel) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpenPanel(null);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [openPanel]);
 
   useEffect(() => {
     const updateActiveSection = () => {
-      const headerOffset = window.innerWidth <= 650 ? 95 : window.innerWidth <= 1100 ? 112 : 132;
+      const headerOffset = window.innerWidth <= 650 ? 76 : 96;
+      // Activate a section when its top reaches the upper third of the
+      // visible content area, rather than waiting until it passes the header.
+      const activationLine = headerOffset + Math.min(220, window.innerHeight * 0.3);
       let currentSection = "inicio";
 
-      navigation.forEach(({ href }) => {
-        const section = document.querySelector<HTMLElement>(href);
-        if (section && section.getBoundingClientRect().top <= headerOffset) {
-          currentSection = href.slice(1);
-        }
-      });
+      const sectionPositions = navigation
+        .map(({ href }) => {
+          const section = document.querySelector<HTMLElement>(href);
+          return section
+            ? { id: href.slice(1), top: section.getBoundingClientRect().top }
+            : null;
+        })
+        .filter((section): section is { id: string; top: number } => section !== null)
+        .sort((a, b) => a.top - b.top);
+
+      for (const section of sectionPositions) {
+        if (section.top <= activationLine) currentSection = section.id;
+        else break;
+      }
 
       const atPageBottom =
-        window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+        window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
       if (atPageBottom) currentSection = "contacto";
 
-      setActiveSection(currentSection);
+      setActiveSection((previous) => previous === currentSection ? previous : currentSection);
     };
 
-    updateActiveSection();
-    window.addEventListener("scroll", updateActiveSection, { passive: true });
-    window.addEventListener("resize", updateActiveSection);
+    let frame = 0;
+    const scheduleUpdate = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateActiveSection);
+    };
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("hashchange", scheduleUpdate);
     return () => {
-      window.removeEventListener("scroll", updateActiveSection);
-      window.removeEventListener("resize", updateActiveSection);
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("hashchange", scheduleUpdate);
     };
   }, []);
 
@@ -335,53 +369,79 @@ function App() {
 
   return (
     <main>
-      <header
-        className="site-header"
-        style={{
-          gridTemplateColumns: "320px minmax(0, 1fr) auto auto",
-          columnGap: "clamp(10px, 1.2vw, 20px)",
-        }}
-      >
+      <header className={`site-header dual-header ${openPanel ? "panel-open" : ""}`}>
+        <button
+          className={`dual-menu-trigger dual-menu-trigger-left ${openPanel === "navigation" ? "is-active" : ""}`}
+          type="button"
+          aria-label={openPanel === "navigation" ? (isEnglish ? "Close navigation" : "Cerrar navegación") : (isEnglish ? "Open navigation" : "Abrir navegación")}
+          aria-expanded={openPanel === "navigation"}
+          aria-controls="navigation-drawer"
+          onClick={() => setOpenPanel((current) => current === "navigation" ? null : "navigation")}
+        >
+          {openPanel === "navigation" ? <X size={23} /> : <Menu size={23} />}
+        </button>
+
         <Brand />
 
         <button
-          className="mobile-menu-button"
+          className={`dual-menu-trigger dual-menu-trigger-right ${openPanel === "platforms" ? "is-active" : ""}`}
           type="button"
-          aria-label={menuOpen ? (isEnglish ? "Close menu" : "Cerrar menú") : (isEnglish ? "Open menu" : "Abrir menú")}
-          aria-expanded={menuOpen}
-          aria-controls="main-navigation"
-          onClick={() => setMenuOpen((open) => !open)}
+          aria-label={openPanel === "platforms" ? (isEnglish ? "Close platforms" : "Cerrar plataformas") : (isEnglish ? "Open platforms and language" : "Abrir plataformas e idioma")}
+          aria-expanded={openPanel === "platforms"}
+          aria-controls="platforms-drawer"
+          onClick={() => setOpenPanel((current) => current === "platforms" ? null : "platforms")}
         >
-          {menuOpen ? <X size={23} /> : <Menu size={23} />}
+          {openPanel === "platforms" ? <X size={23} /> : <Menu size={23} />}
         </button>
 
-        <nav
-          className={`main-nav ${menuOpen ? "is-open" : ""}`}
-          id="main-navigation"
-        >
-          {navigation.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              onClick={closeMenu}
-              className={activeSection === item.href.slice(1) ? "active" : ""}
-              aria-current={activeSection === item.href.slice(1) ? "location" : undefined}
-            >
-              {(isEnglish ? ["Home", "About", "Solutions", "Industries", "Operating model", "Visibility", "Coverage", "Contact"] : navigation.map((entry) => entry.label))[navigation.indexOf(item)]}
-            </a>
-          ))}
-        </nav>
 
-        <div className="header-platforms">
-          <PlatformAccess isEnglish={isEnglish} />
-        </div>
-
-        <div className="header-language" aria-label={isEnglish ? "Selected language" : "Idioma seleccionado"}>
-          <button type="button" className={language === "ES" ? "selected" : ""} onClick={() => setLanguage("ES")} aria-pressed={language === "ES"}>ES</button>
-          <span className="language-divider">|</span>
-          <button type="button" className={language === "EN" ? "selected" : ""} onClick={() => setLanguage("EN")} aria-pressed={language === "EN"}>EN</button>
-        </div>
       </header>
+
+      {openPanel && createPortal(
+        <>
+          <button className="dual-panel-backdrop" type="button" aria-label={isEnglish ? "Close panel" : "Cerrar panel"} onClick={closeMenu} />
+          <aside className={`dual-drawer dual-drawer-left ${openPanel === "navigation" ? "is-open" : ""}`} id="navigation-drawer" aria-hidden={openPanel !== "navigation"}>
+            <div className="dual-drawer-heading">
+              <span className="eyebrow">VECTRIA</span>
+              <h2>{isEnglish ? "Navigation" : "Navegación"}</h2>
+            </div>
+            <nav className="main-nav" id="main-navigation" aria-label={isEnglish ? "Main navigation" : "Navegación principal"}>
+              {navigation.map((item, index) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => {
+                    setActiveSection(item.href.slice(1));
+                    closeMenu();
+                  }}
+                  className={activeSection === item.href.slice(1) ? "active" : ""}
+                  aria-current={activeSection === item.href.slice(1) ? "location" : undefined}
+                >
+                  {(isEnglish ? ["Home", "About", "Solutions", "Industries", "Operating model", "Visibility", "Coverage", "Contact"] : navigation.map((entry) => entry.label))[index]}
+                </a>
+              ))}
+            </nav>
+          </aside>
+          <aside className={`dual-drawer dual-drawer-right ${openPanel === "platforms" ? "is-open" : ""}`} id="platforms-drawer" aria-hidden={openPanel !== "platforms"}>
+            <div className="dual-drawer-heading">
+              <span className="eyebrow">VECTRIA</span>
+              <h2>{isEnglish ? "Platforms" : "Plataformas"}</h2>
+            </div>
+            <div className="dual-drawer-platforms">
+              <PlatformAccess isEnglish={isEnglish} />
+            </div>
+            <div className="dual-drawer-language">
+              <span className="drawer-section-label">{isEnglish ? "Language" : "Idioma"}</span>
+              <div className="header-language" aria-label={isEnglish ? "Selected language" : "Idioma seleccionado"}>
+                <button type="button" className={language === "ES" ? "selected" : ""} onClick={() => setLanguage("ES")} aria-pressed={language === "ES"}>ES</button>
+                <span className="language-divider">|</span>
+                <button type="button" className={language === "EN" ? "selected" : ""} onClick={() => setLanguage("EN")} aria-pressed={language === "EN"}>EN</button>
+              </div>
+            </div>
+          </aside>
+        </>,
+        document.body,
+      )}
 
       <section className="hero" id="inicio">
         <div className="hero-image" aria-hidden="true" />
@@ -485,7 +545,7 @@ function App() {
                   <Icon className="solution-icon" size={29} strokeWidth={1.6} />
                 </div>
                 <div className="solution-card-copy">
-                  <h3>{isEnglish ? ["Ground transportation", "Warehousing solutions", "Distribution & last mile", "Operations coordination", "3PL / 4PL solutions", "Port management"][Number(number)-1] : title}</h3>
+                  <h3>{isEnglish ? ["Ground transportation", "Warehousing solutions", "Distribution & last mile", "Operations coordination", "3PL / 4PL solutions", "Port warehousing"][Number(number)-1] : title}</h3>
                   <p>{isEnglish ? ["Coordination of dry and reefer container transportation between ports, distribution centers and final destinations.", "Warehousing and storage management for pallets, packages and general cargo, with inventory and goods movement control.", "Coordination of distribution and deliveries from storage centers to points of sale and final destinations.", "Planning and monitoring of operations, coordinating resources, suppliers and supply chain stakeholders.", "Integration and administration of logistics services through 3PL and 4PL outsourcing models.", "Coordination of container storage and cargo services: consolidation, deconsolidation, repalletizing, transloading and empty container management."][Number(number)-1] : description}</p>
                   <span className="solution-card-link">
                     {isEnglish ? "Explore solution" : "Conoce la solución"} <ArrowUpRight size={16} />
@@ -657,7 +717,7 @@ function App() {
                 <option value="Distribución y última milla">{isEnglish ? "Distribution & last mile" : "Distribución y última milla"}</option>
                 <option value="Coordinación de operaciones">{isEnglish ? "Operations coordination" : "Coordinación de operaciones"}</option>
                 <option value="Soluciones 3PL / 4PL">{isEnglish ? "3PL / 4PL solutions" : "Soluciones 3PL / 4PL"}</option>
-                <option value="Gestión portuaria">{isEnglish ? "Port management" : "Gestión portuaria"}</option>
+                <option value="Almacenaje portuario">{isEnglish ? "Port warehousing" : "Almacenaje portuario"}</option>
                 <option value="Otro requerimiento">{isEnglish ? "Other requirement" : "Otro requerimiento"}</option>
               </select>
             </label>
