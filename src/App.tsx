@@ -13,13 +13,9 @@ import {
   Warehouse,
   Package,
   Network,
-  ShoppingCart,
-  Factory,
-  Leaf,
   Ship,
   Layers3,
   Search,
-  Settings,
   Menu,
   X,
 } from "lucide-react";
